@@ -66,6 +66,7 @@ one and this one.
 | Setting | Default | What it does |
 |---|---|---|
 | `domain` | empty | The domain this site is registered under in Pulse. Empty means auto-detect. |
+| `server` | empty | Self-hosted server. Leave this empty to use Pulse Cloud. If you run Pulse Community Edition, enter your server's address, such as https://analytics.example.com. |
 | `api` | empty | Route events through your own proxy origin. Enter the origin only, without a path. |
 
 Scroll depth, outbound links, file downloads, and clicks, copies and form
@@ -76,6 +77,25 @@ here.
 Version 0.2.0 removed the `companion` setting. A tool that was deployed earlier
 may still pass it. The component accepts the value, ignores it, and logs one
 line at start-up saying so.
+
+### Pulse Community Edition
+
+If you run Pulse Community Edition on your own server, add a setting named
+`server` with its address, for example `https://analytics.example.com`. The
+component then builds this tag, so the script loads from your server and the
+tracker sends events to it:
+
+```html
+<script defer data-domain="example.com" data-api="https://analytics.example.com" src="https://analytics.example.com/script.js"></script>
+```
+
+Leave `server` empty or unset to use Pulse Cloud; nothing else changes. The
+address must start with `https://` and have no path; a trailing slash is fine.
+If you also set `api`, events go to that address instead. If the component
+cannot use the address, it loads nothing. It logs a warning once when it
+starts and writes the same warning to the browser console on every page, so
+you can see why your server receives nothing. It never sends your visits to
+Pulse Cloud instead.
 
 ### What the Zaraz dashboard renders for a Custom Managed Component
 
@@ -93,7 +113,7 @@ suggests Cloudflare renders their settings UI from something else, outside the
 open manifest. We have not driven a real Zaraz dashboard to confirm this
 ourselves (see "Open risks and unverified claims" below).
 
-`manifest.json`'s `fields` array is kept as documentation of the two settings.
+`manifest.json`'s `fields` array is kept as documentation of the three settings.
 The Zaraz dashboard can pass a setting as free text, so the component reads
 every value defensively and never throws on an unexpected one.
 

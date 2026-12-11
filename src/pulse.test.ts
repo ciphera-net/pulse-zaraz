@@ -3,13 +3,25 @@ import { describe, it, expect } from "vitest"
 const INTERACTIONS_URL = "https://js.ciphera.net/script.interactions.js"
 import {
   SCRIPT_URL,
+  SERVER_WARNING,
   normalizeDomain,
   isValidDomain,
   isTruthy,
   resolveDomain,
   resolveApi,
+  normalizeServer,
+  isValidServer,
+  resolveServer,
   buildBootstrap,
+  buildServerWarning,
 } from "./pulse.js"
+
+// What 0.2.0 emitted, copied byte for byte from its build. A Self-hosted
+// server that is unset or empty must leave the output exactly as it was.
+const V020_ADD =
+  'function add(src,domain,api){var ex=d.getElementsByTagName("script");for(var i=0;i<ex.length;i++){if(ex[i].src===src)return;}var s=d.createElement("script");s.async=false;s.defer=true;if(domain)s.setAttribute("data-domain",domain);if(api)s.setAttribute("data-api",api);s.src=src;h.appendChild(s);}'
+const V020 = (call: string) =>
+  `(function(){var d=document,h=d.head||d.documentElement;if(!h)return;${V020_ADD}${call}})();`
 
 describe("normalizeDomain", () => {
   it("strips scheme, path, query, fragment, port and a trailing dot", () => {
@@ -206,5 +218,107 @@ describe("the bootstrap, executed", () => {
     new Function(js)()
     const scripts = Array.from(document.head.querySelectorAll("script"))
     expect(scripts).toHaveLength(1) // one script, not 2
+  })
+})
+
+describe("the Self-hosted server setting", () => {
+  it("normalises case, spaces and one trailing slash, and nothing else", () => {
+    expect(normalizeServer("  HTTPS://Analytics.Example.com/  ")).toBe("https://analytics.example.com")
+    expect(normalizeServer("https://analytics.example.com//")).toBe("https://analytics.example.com/")
+  })
+
+  it("accepts an https origin with an optional port, and refuses everything else", () => {
+    for (const ok of ["https://analytics.example.com", "https://pulse.example.co.uk:8443"]) {
+      expect(isValidServer(ok), ok).toBe(true)
+    }
+    for (const bad of [
+      "http://analytics.example.com",
+      "analytics.example.com",
+      "https://analytics.example.com/pulse",
+      "https://analytics.example.com?x=1",
+      "https://analytics.example.com#x",
+      "https://user@analytics.example.com",
+      "https://analytics.example.com:0",
+      "https://analytics.example.com:65536",
+      'https://a.com"+alert(1)+"',
+      "https://a.com\\evil",
+    ]) {
+      expect(isValidServer(bad), JSON.stringify(bad)).toBe(false)
+    }
+  })
+
+  it("reads unset, empty and blank as Pulse Cloud, never throwing on a free-text value", () => {
+    for (const server of [undefined, null, "", "   "]) {
+      expect(resolveServer({ server })).toEqual({ ok: true, server: null })
+    }
+    expect(resolveServer({ server: "https://analytics.example.com/" })).toEqual({
+      ok: true,
+      server: "https://analytics.example.com",
+    })
+    expect(resolveServer({ server: 42 })).toEqual({ ok: false })
+    expect(resolveServer({ server: "https://analytics.example.com/pulse" })).toEqual({ ok: false })
+  })
+})
+
+describe("buildBootstrap with and without a self-hosted server", () => {
+  it("is byte for byte the 0.2.0 output when there is no server", () => {
+    for (const server of [undefined, null]) {
+      expect(buildBootstrap("example.com", { server })).toBe(V020('add("https://js.ciphera.net/script.js","example.com",null);'))
+      expect(buildBootstrap(null, { server })).toBe(V020('add("https://js.ciphera.net/script.js",null,null);'))
+      expect(buildBootstrap("chosen.dev", { server, api: "https://proxy.example.com" })).toBe(
+        V020('add("https://js.ciphera.net/script.js","chosen.dev","https://proxy.example.com");'),
+      )
+    }
+    expect(buildBootstrap("example.com")).toBe(V020('add("https://js.ciphera.net/script.js","example.com",null);'))
+  })
+
+  it("loads the script from the server and sends events to it", () => {
+    expect(buildBootstrap("example.com", { server: "https://analytics.example.com" })).toBe(
+      V020('add("https://analytics.example.com/script.js","example.com","https://analytics.example.com");'),
+    )
+  })
+
+  it("lets the api setting keep deciding where events go", () => {
+    expect(
+      buildBootstrap("example.com", { server: "https://analytics.example.com", api: "https://proxy.example.com" }),
+    ).toBe(V020('add("https://analytics.example.com/script.js","example.com","https://proxy.example.com");'))
+  })
+
+  it("loads nothing, and warns, for a server that did not pass validation", () => {
+    const js = buildBootstrap("example.com", { server: 'https://a.com"+alert(1)+"' })
+    expect(js).toBe(buildServerWarning())
+    expect(js).not.toContain("createElement")
+    expect(js).not.toContain(SCRIPT_URL)
+  })
+
+  it("executed with a server: one deferred, ordered script from the server, with data-api", () => {
+    document.head.innerHTML = ""
+    // eslint-disable-next-line no-new-func
+    new Function(buildBootstrap("example.com", { server: "https://analytics.example.com" }))()
+    const [s, ...rest] = Array.from(document.head.querySelectorAll("script"))
+    expect(rest).toHaveLength(0)
+    expect(s!.src).toBe("https://analytics.example.com/script.js")
+    expect(s!.getAttribute("data-api")).toBe("https://analytics.example.com")
+    expect(s!.getAttribute("data-domain")).toBe("example.com")
+    expect(s!.async).toBe(false)
+    expect(s!.defer).toBe(true)
+  })
+
+  it("the warning names the setting and what it needs, and adds nothing to the page when run", () => {
+    expect(SERVER_WARNING).toBe(
+      "Pulse Analytics did not load: the Self-hosted server setting needs an https address with no path, such as https://analytics.example.com. Leave it empty to use Pulse Cloud.",
+    )
+    document.head.innerHTML = ""
+    const warn = console.warn
+    const seen: unknown[] = []
+    console.warn = (m: unknown) => seen.push(m)
+    try {
+      // eslint-disable-next-line no-new-func
+      new Function(buildServerWarning())()
+    } finally {
+      console.warn = warn
+    }
+    expect(seen).toEqual([SERVER_WARNING])
+    expect(document.head.querySelectorAll("script")).toHaveLength(0)
   })
 })

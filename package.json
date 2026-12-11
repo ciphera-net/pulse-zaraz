@@ -1,6 +1,6 @@
 {
   "name": "@ciphera-net/pulse-zaraz",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Pulse Analytics as a Cloudflare Zaraz Managed Component. It sets no cookies and never stores IP addresses. The script is about 3 KB.",
   "type": "module",

@@ -15,6 +15,13 @@
       "required": false
     },
     {
+      "name": "server",
+      "type": "text",
+      "label": "Self-hosted server",
+      "description": "Leave this empty to use Pulse Cloud. If you run Pulse Community Edition, enter your server's address, such as https://analytics.example.com.",
+      "required": false
+    },
+    {
       "name": "api",
       "type": "text",
       "label": "Custom API origin",
@@ -24,7 +31,7 @@
   ],
   "permissions": {
     "execute_unsafe_scripts": {
-      "description": "Pulse Analytics adds a <script> element to the page pointing at js.ciphera.net/script.js. The component runs no other client-side logic: it does not read or write cookies, make its own network request, or touch anything else on the page.",
+      "description": "Pulse Analytics adds a <script> element to the page pointing at js.ciphera.net/script.js, or at your own server when the Self-hosted server setting is filled in. If that setting holds an address it cannot use, it adds nothing and writes one warning to the browser console instead. It does not read or write cookies, make its own network request, or touch anything else on the page.",
       "required": true
     }
   }

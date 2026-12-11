@@ -25,7 +25,7 @@
 #   scripts/verify.sh              # build, run every case, report pass/fail
 #   scripts/verify.sh --mutate     # also prove a WebCM-enforced guarantee can fail
 #
-# Needs Docker. Run for real: all 7 cases pass, --mutate goes red exactly
+# Needs Docker. Run for real: all 11 cases pass, --mutate goes red exactly
 # where intended and a plain run is green again straight after (see
 # RELEASING.md and README.md's "Testing" section for the full result and
 # the four first-run harness defects that run found and fixed).
@@ -147,7 +147,11 @@ webcm_exited() {
 }
 
 run_webcm() {
-  # $1 dist-dir source, $2 domain, $3 companion, $4 api, $5 permissions (csv, may be empty)
+  # $1 dist-dir source, $2 domain, $3 companion, $4 api, $5 permissions (csv, may be empty),
+  # $6 server (optional: when it is not passed at all, the setting is absent, as on a tool
+  # deployed before 0.3.0; an empty $6 passes an empty setting)
+  local server_env=()
+  if [ "$#" -ge 6 ]; then server_env=(-e "PULSE_SERVER=$6"); fi
   docker rm -f "$WEBCM" >/dev/null 2>&1 || true
   # NamedComponentConfig (see webcm.config.ts): mounted under webcm's default
   # `./components/<name>/` lookup, as a bare `index.js` (no package.json —
@@ -161,7 +165,7 @@ run_webcm() {
     -v "$NPM_CACHE:/root/.npm" \
     -w /app \
     -e PULSE_DOMAIN="$2" -e PULSE_COMPANION="$3" -e PULSE_API="$4" \
-    -e PULSE_PERMISSIONS="$5" \
+    -e PULSE_PERMISSIONS="$5" ${server_env[@]+"${server_env[@]}"} \
     -e WEBCM_TARGET="http://$ORIGIN:8000" -e WEBCM_PORT=8787 \
     "$WEBCM_IMAGE" npx --yes "webcm@$WEBCM_VERSION" -c webcm.config.ts >/dev/null
   # `npx --yes webcm@$WEBCM_VERSION` resolves and extracts the full
@@ -227,7 +231,8 @@ run_webcm() {
 }
 
 assert_case() {
-  # $1 label, $2 url, $3 expect_script(1/0), $4 expect_domain, $5 expect_api ($6 is unused: the interactions script must always be absent)
+  # $1 label, $2 url, $3 expect_script(1/0), $4 expect_domain, $5 expect_api ($6 is unused: the interactions script must always be absent),
+  # $7 expect_src (optional, default Pulse Cloud's script), $8 text a console message must contain (optional)
   # Deps are installed once, above, into $FIXTURE/node_modules — mounted
   # read-only here on purpose (nothing in this container should write to
   # the fixture). Do NOT reintroduce a per-call `npm install`: see the
@@ -235,7 +240,7 @@ assert_case() {
   docker run --rm --network "$NETWORK" \
     -v "$FIXTURE":/fixture:ro -w /fixture \
     -e URL="$2" -e LABEL="$1" -e EXPECT_SCRIPT="$3" -e EXPECT_DOMAIN="$4" \
-    -e EXPECT_API="$5" \
+    -e EXPECT_API="$5" -e EXPECT_SRC="${7:-}" -e EXPECT_CONSOLE="${8:-}" \
     "$PLAYWRIGHT_IMAGE" \
     node assert.mjs
 }
@@ -260,6 +265,27 @@ assert_case "empty domain means auto-detect, not a broken attribute" "http://$WE
 # DROPPED, never put in the DOM.
 run_webcm "$ROOT" 'bad" onload="x' "false" "" "execute_unsafe_scripts" || FAILURES=$((FAILURES+1))
 assert_case "an invalid domain is dropped, never injected" "http://$WEBCM:8787/" 1 "" "" 0 \
+  && echo "  ok" || FAILURES=$((FAILURES+1))
+
+echo
+echo "==> the Self-hosted server setting"
+
+run_webcm "$ROOT" "example.com" "false" "" "execute_unsafe_scripts" "" || FAILURES=$((FAILURES+1))
+assert_case "an empty server changes nothing: Pulse Cloud's script, no data-api" "http://$WEBCM:8787/" 1 "example.com" "" 0 \
+  && echo "  ok" || FAILURES=$((FAILURES+1))
+
+run_webcm "$ROOT" "example.com" "false" "" "execute_unsafe_scripts" "https://analytics.example.com/" || FAILURES=$((FAILURES+1))
+assert_case "a self-hosted server: the script from the server, data-api naming it" "http://$WEBCM:8787/" 1 "example.com" "https://analytics.example.com" 0 "https://analytics.example.com/script.js" \
+  && echo "  ok" || FAILURES=$((FAILURES+1))
+
+run_webcm "$ROOT" "example.com" "false" "https://proxy.example.com" "execute_unsafe_scripts" "https://analytics.example.com" || FAILURES=$((FAILURES+1))
+assert_case "a self-hosted server and an api origin: the api origin still decides where events go" "http://$WEBCM:8787/" 1 "example.com" "https://proxy.example.com" 0 "https://analytics.example.com/script.js" \
+  && echo "  ok" || FAILURES=$((FAILURES+1))
+
+# 🔴 Never the Pulse Cloud script instead: a server the component cannot use
+# loads nothing, and the browser console says why.
+run_webcm "$ROOT" "example.com" "false" "" "execute_unsafe_scripts" "https://analytics.example.com/pulse" || FAILURES=$((FAILURES+1))
+assert_case "a server with a path loads nothing and warns in the console" "http://$WEBCM:8787/" 0 "" "" 0 "https://analytics.example.com/pulse/script.js" "Self-hosted server setting" \
   && echo "  ok" || FAILURES=$((FAILURES+1))
 
 echo

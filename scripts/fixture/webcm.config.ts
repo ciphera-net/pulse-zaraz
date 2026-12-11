@@ -20,10 +20,14 @@
 // never actually exercised before — see the `--mutate` note in verify.sh for
 // what that changes for this harness). verify.sh mounts the built bundle at
 // `components/pulse/index.js` and our manifest at `components/pulse/manifest.json`.
+// `server` is passed only when verify.sh sets PULSE_SERVER, so the cases that
+// do not name one run with the key absent, as a tool deployed before 0.3.0 does,
+// and the "empty server" case passes an empty string.
 const settings = {
   domain: process.env.PULSE_DOMAIN ?? "",
   companion: process.env.PULSE_COMPANION ?? "false",
   api: process.env.PULSE_API ?? "",
+  ...(process.env.PULSE_SERVER !== undefined ? { server: process.env.PULSE_SERVER } : {}),
 }
 
 // Overridable so --mutate can grant NO permissions and prove WebCM really
