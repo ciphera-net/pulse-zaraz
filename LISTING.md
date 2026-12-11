@@ -40,10 +40,12 @@ link. Do not add marketing copy there; it would be the only entry that does.
 
 **Category:** `Analytics`
 
-**Settings labels and descriptions:** see `manifest.json`'s `fields` array —
-`domain` and `api` ("Custom API origin"). Keep these in step with README.md's
-Settings table; they are the same two settings described twice, once for the dashboard and
-once for the person reading the repo before they get there.
+**Settings labels and descriptions:** see `manifest.json`'s `fields` array:
+`domain`, `server` ("Self-hosted server") and `api` ("Custom API origin"). Keep
+these in step with README.md's Settings table; they are the same three settings
+described twice, once for the dashboard and once for the person reading the repo
+before they get there. The `server` label and description are the words every
+Pulse integration uses for this setting.
 
 **Permission description:** one entry, `execute_unsafe_scripts` — see
 `manifest.json` and README.md's Permissions section for the exact wording.

@@ -40,11 +40,60 @@ export function isValidDomain(domain: string): boolean {
  *  OR as whatever string the site owner typed into a text field. */
 export interface PulseSettings {
   domain?: unknown
+  /** Self-hosted server. Leave this empty to use Pulse Cloud. If you run Pulse
+   *  Community Edition, enter your server's address, such as
+   *  https://analytics.example.com. */
+  server?: unknown
   /** @deprecated Ignored since 0.2.0. The tracker loads its interactions
    *  script by itself when the site's settings in Pulse turn it on. A tool
    *  deployed before 0.2.0 may still pass the old value, so it stays accepted. */
   companion?: unknown
   api?: unknown
+}
+
+/** Lower-case, trim, and drop ONE trailing slash. Nothing else is cut: a path,
+ *  a query or a fragment stays in the value so that `isValidServer` refuses
+ *  it, rather than quietly sending events somewhere the site owner did not
+ *  write. The same grammar as `pulse-astro`'s `normalizeServer`. */
+export function normalizeServer(input: string): string {
+  return input.trim().toLowerCase().replace(/\/$/, "")
+}
+
+/** An https origin and nothing else: `https://`, a hostname of the same
+ *  grammar as `isValidDomain`, an optional port from 1 to 65535. No path, no
+ *  query, no fragment, no user name, so the value cannot carry a quote, a
+ *  backslash or a line terminator into the injected JavaScript. */
+export function isValidServer(server: string): boolean {
+  const m = /^https:\/\/([^/?#:@\s]+)(?::([0-9]+))?$/.exec(server)
+  if (!m || m[1] === undefined || !isValidDomain(m[1])) return false
+  if (m[2] === undefined) return true
+  return /^[1-9][0-9]{0,4}$/.test(m[2]) && Number(m[2]) <= 65535
+}
+
+/** The Self-hosted server setting, resolved. `server: null` is Pulse Cloud
+ *  (unset, empty or blank). An address that is not an https origin is NOT
+ *  dropped the way an invalid domain is: a tag without a domain still reaches
+ *  the right place, but a tag without the server would send a self-hosted
+ *  site's visits to Pulse Cloud, a service its owner chose not to use. So
+ *  `ok: false` makes the component load nothing and say why. Never throws. */
+export type ServerSetting = { ok: true; server: string | null } | { ok: false }
+
+export function resolveServer(settings: PulseSettings): ServerSetting {
+  if (settings.server === undefined || settings.server === null) return { ok: true, server: null }
+  const server = normalizeServer(String(settings.server))
+  if (server === "") return { ok: true, server: null }
+  return isValidServer(server) ? { ok: true, server } : { ok: false }
+}
+
+/** What the component logs, at start-up and in the browser console, when the
+ *  Self-hosted server setting cannot be used. */
+export const SERVER_WARNING =
+  "Pulse Analytics did not load: the Self-hosted server setting needs an https address with no path, such as https://analytics.example.com. Leave it empty to use Pulse Cloud."
+
+/** The JavaScript sent instead of the tag when the server setting cannot be
+ *  used: one console warning, nothing added to the page. */
+export function buildServerWarning(): string {
+  return `console.warn(${JSON.stringify(SERVER_WARNING)});`
 }
 
 /** Coerce a free-text-or-boolean setting to a boolean without ever throwing.
@@ -86,6 +135,9 @@ export interface BootstrapOptions {
   /** @deprecated Ignored since 0.2.0: the bootstrap never adds a second script. */
   companion?: boolean
   api?: string | null
+  /** A self-hosted server's origin, already through `resolveServer`, or null
+   *  for Pulse Cloud. */
+  server?: string | null
 }
 
 /** Builds the JavaScript that Zaraz's client runtime evaluates in the browser
@@ -122,7 +174,15 @@ export function buildBootstrap(domain: string | null, options: BootstrapOptions 
   // entry point, but buildBootstrap is exercised directly in tests and must
   // never inject a domain that failed validation some other way.
   const safeDomain = domain !== null && isValidDomain(domain) ? domain : null
-  const api = options.api ?? null
+  // A self-hosted server loads the script from `<server>/script.js` and is the
+  // tracker's API unless the `api` setting says otherwise. A server that did
+  // not come through resolveServer() and fails it loads nothing at all, never
+  // the Pulse Cloud script (see resolveServer). Without a server, every byte
+  // below is what 0.2.0 emitted.
+  const server = options.server ?? null
+  if (server !== null && !isValidServer(server)) return buildServerWarning()
+  const api = options.api ?? server
+  const src = server === null ? SCRIPT_URL : `${server}/script.js`
 
   const lines: string[] = ["(function(){", 'var d=document,h=d.head||d.documentElement;if(!h)return;']
 
@@ -142,7 +202,7 @@ export function buildBootstrap(domain: string | null, options: BootstrapOptions 
   lines.push("s.src=src;h.appendChild(s);}")
 
   lines.push(
-    `add(${JSON.stringify(SCRIPT_URL)},${safeDomain === null ? "null" : JSON.stringify(safeDomain)},${
+    `add(${JSON.stringify(src)},${safeDomain === null ? "null" : JSON.stringify(safeDomain)},${
       api === null ? "null" : JSON.stringify(api)
     });`
   )

@@ -126,6 +126,45 @@ describe("the component's wiring", () => {
     }
   })
 
+  it("a Self-hosted server setting loads the script from that server, with data-api naming it", async () => {
+    const { manager, listeners } = fakeManager()
+    await pulse(manager, { domain: "example.com", server: "https://analytics.example.com/" })
+    const client = fakeClient()
+    await fireEvent(listeners, "pageview", client)
+    const js = (client.execute as ReturnType<typeof vi.fn>).mock.calls[0]![0] as string
+    expect(js).toContain('add("https://analytics.example.com/script.js","example.com","https://analytics.example.com")')
+    expect(js).not.toContain(SCRIPT_URL)
+  })
+
+  it("an empty Self-hosted server setting changes nothing", async () => {
+    const run = async (settings: Record<string, unknown>) => {
+      const { manager, listeners } = fakeManager()
+      await pulse(manager, settings)
+      const client = fakeClient()
+      await fireEvent(listeners, "pageview", client)
+      return (client.execute as ReturnType<typeof vi.fn>).mock.calls[0]![0] as string
+    }
+    expect(await run({ domain: "example.com", server: "" })).toBe(await run({ domain: "example.com" }))
+  })
+
+  it("a Self-hosted server setting it cannot use loads nothing and says why, at start-up and in the browser", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const { manager, listeners } = fakeManager()
+      await pulse(manager, { domain: "example.com", server: "https://analytics.example.com/pulse" })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0]![0]).toContain("Self-hosted server setting")
+      const client = fakeClient()
+      await expect(fireEvent(listeners, "pageview", client)).resolves.not.toThrow()
+      const js = (client.execute as ReturnType<typeof vi.fn>).mock.calls[0]![0] as string
+      expect(js).toContain("console.warn(")
+      expect(js).not.toContain("createElement")
+      expect(js).not.toContain(SCRIPT_URL)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it("companion left unset gives one script and no warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {

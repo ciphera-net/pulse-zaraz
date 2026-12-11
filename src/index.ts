@@ -1,15 +1,29 @@
 import type { ComponentSettings, Manager, MCEvent } from "@managed-components/types"
-import { buildBootstrap, resolveDomain, resolveApi, isTruthy, type PulseSettings } from "./pulse.js"
+import {
+  buildBootstrap,
+  buildServerWarning,
+  resolveDomain,
+  resolveApi,
+  resolveServer,
+  isTruthy,
+  SERVER_WARNING,
+  type PulseSettings,
+} from "./pulse.js"
 
-export type { PulseSettings, BootstrapOptions } from "./pulse.js"
+export type { PulseSettings, BootstrapOptions, ServerSetting } from "./pulse.js"
 export {
   SCRIPT_URL,
+  SERVER_WARNING,
   normalizeDomain,
   isValidDomain,
   isTruthy,
   resolveDomain,
   resolveApi,
+  normalizeServer,
+  isValidServer,
+  resolveServer,
   buildBootstrap,
+  buildServerWarning,
 } from "./pulse.js"
 
 /**
@@ -32,6 +46,14 @@ export default async function (manager: Manager, settings: ComponentSettings) {
   const pulseSettings = settings as PulseSettings
   const domain = resolveDomain(pulseSettings)
   const api = resolveApi(pulseSettings)
+  const server = resolveServer(pulseSettings)
+
+  // A Self-hosted server setting that is not an https origin loads nothing,
+  // rather than the Pulse Cloud script: said once here and, on every
+  // pageview, in the browser console where a site owner looks for it.
+  if (!server.ok) {
+    console.warn(SERVER_WARNING)
+  }
 
   // The old `companion` value is accepted and ignored: a tool deployed before
   // 0.2.0 may still pass it. One line, once, at start-up.
@@ -42,6 +64,6 @@ export default async function (manager: Manager, settings: ComponentSettings) {
   }
 
   manager.addEventListener("pageview", async (event: MCEvent) => {
-    event.client.execute(buildBootstrap(domain, { api }))
+    event.client.execute(server.ok ? buildBootstrap(domain, { api, server: server.server }) : buildServerWarning())
   })
 }
